@@ -3,7 +3,7 @@ from .run import Run
 from .visible import latest, sealed_entries
 
 
-def compact(store, pause=None, *, cleaned=None):
+def compact(store, pause=None):
     with store._maintenance:
         with store._state:
             store._ensure_open()
@@ -44,8 +44,6 @@ def compact(store, pause=None, *, cleaned=None):
 
         for name in old_packs:
             store._volume.remove(name)
-            if cleaned is not None:
-                cleaned()
         for run in inputs:
             run.remove(store._layout.runs)
         return output.name if output is not None else None

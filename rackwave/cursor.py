@@ -5,25 +5,25 @@ from .piece import Piece
 
 
 class ReadPoint:
-    def __init__(self, read_bytes, entries, release):
+    """Cursor over a fixed-open entry list, re-checking withdrawal fences live."""
+
+    def __init__(self, read_bytes, entries, release, visible=None):
         self._read_bytes = read_bytes
         self._release = release
-        self._scan = self._walk(tuple(entries))
+        self._visible = visible
+        self._entries = tuple(entries)
+        self._index = 0
+        self._offset = 0
         self._lock = Lock()
         self._closed = False
-        next(self._scan)
 
-    def _walk(self, entries):
-        limit = yield None
-        for entry in entries:
-            offset = 0
-            while offset < entry.size:
-                count = min(limit, entry.size - offset)
-                data = self._read_bytes(entry, offset, count)
-                offset += count
-                limit = yield Piece(entry.key, offset - count, data, entry.peak, offset == entry.size)
-        while True:
-            yield None
+    def _skip_hidden(self):
+        while self._index < len(self._entries):
+            entry = self._entries[self._index]
+            if self._visible is None or self._visible(entry):
+                return
+            self._index += 1
+            self._offset = 0
 
     def read(self, limit=CHUNK):
         check_size(limit)
@@ -32,14 +32,25 @@ class ReadPoint:
         with self._lock:
             if self._closed:
                 raise RuntimeError('read point closed')
-            return self._scan.send(limit)
+            self._skip_hidden()
+            if self._index >= len(self._entries):
+                return None
+            entry = self._entries[self._index]
+            count = min(limit, entry.size - self._offset)
+            data = self._read_bytes(entry, self._offset, count)
+            start = self._offset
+            self._offset += count
+            last = self._offset == entry.size
+            if last:
+                self._index += 1
+                self._offset = 0
+            return Piece(entry.key, start, data, entry.peak, last)
 
     def close(self):
         with self._lock:
             if self._closed:
                 return
             self._closed = True
-            self._scan.close()
             self._release()
 
     def __enter__(self):

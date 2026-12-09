@@ -10,7 +10,7 @@ from .layout import Layout
 from .pack import read_piece
 from .recovery import recover
 from .visible import range_at_head
-from .withdrawal import Withdrawals, withdraw
+from .withdrawal import Withdrawals, resume_pending, withdraw
 
 
 class Store:
@@ -29,6 +29,7 @@ class Store:
         self._compact_short_write = compact_short_write
         self._withdraw_short_write = withdraw_short_write
         self._withdraw_cleanup = withdraw_cleanup
+        resume_pending(self)
 
     def _ensure_open(self):
         if self._closed:
@@ -61,7 +62,8 @@ class Store:
             entries = tuple(item for item in head if not self._withdrawals.hidden(item))
             token = object()
             self._points[token] = entries
-            return ReadPoint(self._read_pinned, entries, lambda: self._release_point(token))
+            return ReadPoint(self._read_pinned, entries, lambda: self._release_point(token),
+                             visible=lambda item: not self._withdrawals.hidden(item))
 
     def compact(self, pause=None):
         return compact(self, pause)
